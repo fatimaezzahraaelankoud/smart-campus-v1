@@ -1,0 +1,269 @@
+x-backend-environment: &backend-environment
+  JWT_ISSUER: ${JWT_ISSUER:-smart-campus}
+  JWK_SET_URI: http://auth-service:8081/api/v1/auth/.well-known/jwks.json
+  ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-PT15M}
+  REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-P30D}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  CAMPUS_KAFKA_ENABLED: "false"
+  CAMPUS_AUTH_RSA_PRIVATE_JWK: ${CAMPUS_AUTH_RSA_PRIVATE_JWK:-}
+
+x-backend-common: &backend-common
+  restart: unless-stopped
+  healthcheck: &backend-healthcheck
+    test: ["CMD-SHELL", "curl -fsS http://localhost:$${SERVER_PORT}/actuator/health"]
+    interval: 10s
+    timeout: 4s
+    retries: 12
+    start_period: 60s
+
+services:
+  postgres:
+    image: postgres:15
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${DB_USERNAME:-smartcampus}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-local-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_NUM_PARTITIONS: "1"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  auth-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-auth-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: auth-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8081"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/auth_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      CAMPUS_BOOTSTRAP_ADMIN_EMAIL: ${CAMPUS_BOOTSTRAP_ADMIN_EMAIL:-}
+      CAMPUS_BOOTSTRAP_ADMIN_FULL_NAME: ${CAMPUS_BOOTSTRAP_ADMIN_FULL_NAME:-}
+      CAMPUS_BOOTSTRAP_ADMIN_PASSWORD: ${CAMPUS_BOOTSTRAP_ADMIN_PASSWORD:-}
+      CAMPUS_KAFKA_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  student-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-student-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: student-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8082"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/student_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      CAMPUS_KAFKA_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  teacher-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-teacher-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: teacher-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8083"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/teacher_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      CAMPUS_KAFKA_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  room-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-room-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: room-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8084"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/room_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  event-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-event-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: event-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8085"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/event_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  notification-service:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-notification-service:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: notification-service
+    environment:
+      <<: *backend-environment
+      SERVER_PORT: "8086"
+      DB_URL: jdbc:postgresql://${DB_HOST:-postgres}:${DB_PORT:-5432}/notification_db?sslmode=${DB_SSLMODE:-disable}
+      DB_USERNAME: ${DB_USERNAME:?Set DB_USERNAME in .env}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      CAMPUS_KAFKA_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  api-gateway:
+    <<: *backend-common
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-api-gateway:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_MODULE: api-gateway
+    environment:
+      SERVER_PORT: "8080"
+      JWT_ISSUER: ${JWT_ISSUER:-smart-campus}
+      JWK_SET_URI: http://auth-service:8081/api/v1/auth/.well-known/jwks.json
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      STUDENT_SERVICE_URL: http://student-service:8082
+      TEACHER_SERVICE_URL: http://teacher-service:8083
+      ROOM_SERVICE_URL: http://room-service:8084
+      EVENT_SERVICE_URL: http://event-service:8085
+      NOTIFICATION_SERVICE_URL: http://notification-service:8086
+      SPRING_CLOUD_GATEWAY_HTTPCLIENT_RESPONSETIMEOUT: ${GATEWAY_RESPONSE_TIMEOUT:-30s}
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      student-service:
+        condition: service_healthy
+      teacher-service:
+        condition: service_healthy
+      room-service:
+        condition: service_healthy
+      event-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
+
+  frontend:
+    image: ${IMAGE_REGISTRY:-smart-campus}/smart-campus-frontend:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 10s
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+
+  grafana:
+    image: grafana/grafana:11.5.1
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3002}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+
+volumes:
+  kafka_data:
+  postgres_data:
+  prometheus_data:
+  grafana_data:

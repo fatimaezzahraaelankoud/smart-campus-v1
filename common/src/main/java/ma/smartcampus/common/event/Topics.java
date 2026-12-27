@@ -15,6 +15,7 @@ public final class Topics {
     public static final String STUDENT_UPDATED = "campus.student.updated";
     public static final String ENROLLMENT_DECIDED = "campus.enrollment.decided";
     public static final String GRADE_PUBLISHED = "campus.grade.published";
+    public static final String COURSE_ANNOUNCEMENT = "campus.course.announcement";
 
     public static final String TEACHER_CREATED = "campus.teacher.created";
     public static final String TEACHER_UPDATED = "campus.teacher.updated";

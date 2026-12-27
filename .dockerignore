@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.vscode
+oracleJdk-27
+**/target
+**/node_modules
+frontend/dist
+.env
+.env.*
+*.log

@@ -32,7 +32,7 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
         int status = resolveStatus(ex);
         if (status >= 500) {
-            log.warn("Erreur gateway {} sur {} : {}", status, exchange.getRequest().getURI().getPath(), ex.toString());
+            log.warn("Erreur gateway {} sur {}", status, exchange.getRequest().getURI().getPath(), ex);
         }
         return errors.write(exchange, status, codeFor(status), messageFor(status));
     }

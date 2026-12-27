@@ -1,0 +1,8 @@
+imageRegistry: smart-campus
+imageTag: local
+frontend:
+  replicas: 2
+  servicePort: 80
+gateway:
+  replicas: 2
+  servicePort: 8080

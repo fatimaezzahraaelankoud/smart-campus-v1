@@ -25,7 +25,7 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 @SpringBootTest(properties = {
         "campus.security.jwk-set-uri=http://localhost:1/jwks",   // jamais appelé : mockJwt() contourne le décodage
         "campus.security.issuer=smart-campus",
-        "campus.cors.allowed-origin=http://localhost:3000"
+        "campus.cors.allowed-origins=http://localhost:3000,http://127.0.0.1:3000"
 })
 class GatewayRoutingTest {
 
@@ -43,7 +43,8 @@ class GatewayRoutingTest {
 
     @BeforeEach
     void setUp() {
-        client = WebTestClient.bindToApplicationContext(context).apply(springSecurity()).configureClient().build();
+        client = WebTestClient.bindToApplicationContext(context).apply(springSecurity()).configureClient()
+                .baseUrl("http://localhost:8080").build();
     }
 
     @AfterAll
@@ -184,6 +185,17 @@ class GatewayRoutingTest {
                 .exchange()
                 .expectStatus().isOk()
                 .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://localhost:3000");
+    }
+
+    @Test
+    void should_answer_cors_preflight_for_loopback_ip_origin() {
+        client.options().uri("/api/v1/auth/register")
+                .header("Origin", "http://127.0.0.1:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "content-type")
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().valueEquals("Access-Control-Allow-Origin", "http://127.0.0.1:3000");
     }
 
     @Test

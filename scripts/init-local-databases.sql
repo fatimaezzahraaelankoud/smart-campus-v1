@@ -1,0 +1,6 @@
+CREATE DATABASE auth_db;
+CREATE DATABASE student_db;
+CREATE DATABASE teacher_db;
+CREATE DATABASE room_db;
+CREATE DATABASE event_db;
+CREATE DATABASE notification_db;

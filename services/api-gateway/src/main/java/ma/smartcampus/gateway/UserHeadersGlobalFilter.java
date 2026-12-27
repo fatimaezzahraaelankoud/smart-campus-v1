@@ -4,6 +4,9 @@ import ma.smartcampus.common.security.Roles;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.security.core.context.ReactiveSecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
@@ -24,17 +27,28 @@ public class UserHeadersGlobalFilter implements GlobalFilter, Ordered {
                 .map(ctx -> ctx.getAuthentication())
                 .filter(auth -> auth instanceof JwtAuthenticationToken)
                 .map(auth -> ((JwtAuthenticationToken) auth).getToken())
-                .map(jwt -> exchange.mutate()
-                        .request(r -> r.headers(h -> {
-                            h.set(Roles.HEADER_USER_ID, jwt.getSubject());
-                            String role = jwt.getClaimAsString("role");
-                            if (role != null) {
-                                h.set(Roles.HEADER_USER_ROLE, role);
-                            }
-                        }))
-                        .build())
+                .map(jwt -> withUserHeaders(exchange, jwt.getSubject(), jwt.getClaimAsString("role")))
                 .defaultIfEmpty(exchange)
                 .flatMap(chain::filter);
+    }
+
+    private static ServerWebExchange withUserHeaders(ServerWebExchange exchange, String userId, String role) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.putAll(exchange.getRequest().getHeaders());
+        headers.remove(Roles.HEADER_USER_ID);
+        headers.remove(Roles.HEADER_USER_ROLE);
+        headers.set(Roles.HEADER_USER_ID, userId);
+        if (role != null) {
+            headers.set(Roles.HEADER_USER_ROLE, role);
+        }
+
+        ServerHttpRequest request = new ServerHttpRequestDecorator(exchange.getRequest()) {
+            @Override
+            public HttpHeaders getHeaders() {
+                return HttpHeaders.readOnlyHttpHeaders(headers);
+            }
+        };
+        return exchange.mutate().request(request).build();
     }
 
     @Override

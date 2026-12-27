@@ -1,5 +1,6 @@
 # Maven / Java
 target/
+oracleJdk-27/
 *.class
 *.log
 dependency-reduced-pom.xml
@@ -14,6 +15,8 @@ dependency-reduced-pom.xml
 
 # Secrets et environnement : ne jamais committer
 .env
+.env.local
+.env.*.local
 *.pem
 *.p12
 *.jks
